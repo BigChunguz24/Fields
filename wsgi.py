@@ -78,7 +78,10 @@ def get_ant_minute_history():
             return stored_bars, None, None
         return None, "MASSIVE_API_KEY is not configured on the server yet.", 503
 
-    if time.monotonic() - _ant_history_cache["fetched_at"] < 300 and _ant_history_cache["bars"]:
+    if (
+        time.monotonic() - _ant_history_cache["fetched_at"] < 300
+        and _ant_history_cache["bars"]
+    ):
         return _ant_history_cache["bars"], None, None
 
     end_date = datetime.now(timezone.utc).date()
@@ -106,7 +109,13 @@ def get_ant_minute_history():
             query = dict(parse_qsl(parts.query))
             query.setdefault("apiKey", api_key)
             page_url = urlunsplit(
-                (parts.scheme, parts.netloc, parts.path, urlencode(query), parts.fragment)
+                (
+                    parts.scheme,
+                    parts.netloc,
+                    parts.path,
+                    urlencode(query),
+                    parts.fragment,
+                )
             )
             with urlopen(page_url, timeout=20) as response:
                 payload = json.load(response)
@@ -123,10 +132,18 @@ def get_ant_minute_history():
     except (TimeoutError, URLError):
         return None, "Could not reach Massive while searching ANT history.", 502
     except (json.JSONDecodeError, OSError):
-        return None, "Massive returned an unreadable response while searching ANT history.", 502
+        return (
+            None,
+            "Massive returned an unreadable response while searching ANT history.",
+            502,
+        )
 
     if not downloaded_bars and not stored_bars:
-        return None, "Massive returned no ANT historical minute bars in the available search window.", 404
+        return (
+            None,
+            "Massive returned no ANT historical minute bars in the available search window.",
+            404,
+        )
 
     # Re-download a two-day overlap so recently revised bars replace old copies.
     bars_by_timestamp = {bar["t"]: bar for bar in stored_bars}
@@ -249,7 +266,10 @@ def build_historical_baseline(bars, investment, target_price):
 def test_investment_data_source():
     api_key = os.environ.get("MASSIVE_API_KEY")
     if not api_key:
-        return jsonify(error="MASSIVE_API_KEY is not configured on the server yet."), 503
+        return (
+            jsonify(error="MASSIVE_API_KEY is not configured on the server yet."),
+            503,
+        )
 
     today = datetime.now(timezone.utc).date()
     start = today - timedelta(days=10)
@@ -271,19 +291,34 @@ def test_investment_data_source():
             message = f"Massive returned HTTP {error.code} while checking ANT data."
         return jsonify(error=message), 502
     except (TimeoutError, URLError):
-        return jsonify(error="Could not reach Massive. Check the server's network connection and try again."), 502
+        return (
+            jsonify(
+                error="Could not reach Massive. Check the server's network connection and try again."
+            ),
+            502,
+        )
     except (json.JSONDecodeError, OSError):
-        return jsonify(error="Massive returned an unreadable response. Try again later."), 502
+        return (
+            jsonify(error="Massive returned an unreadable response. Try again later."),
+            502,
+        )
 
     bars = payload.get("results") or []
     if not bars:
         provider_status = payload.get("status", "no data")
-        return jsonify(error=f"Massive returned no recent ANT minute bars (status: {provider_status})."), 404
+        return (
+            jsonify(
+                error=f"Massive returned no recent ANT minute bars (status: {provider_status})."
+            ),
+            404,
+        )
 
     bars.reverse()
 
     def format_timestamp(bar):
-        return datetime.fromtimestamp(bar["t"] / 1000, timezone.utc).isoformat(timespec="seconds")
+        return datetime.fromtimestamp(bar["t"] / 1000, timezone.utc).isoformat(
+            timespec="seconds"
+        )
 
     return jsonify(
         ticker=payload.get("ticker", "ANT"),
@@ -314,10 +349,16 @@ def match_investment_starting_price():
         requested_price=target_price,
         matched_price=matched_price,
         difference=abs(matched_price - target_price),
-        timestamp=datetime.fromtimestamp(best_bar["t"] / 1000, timezone.utc).isoformat(timespec="seconds"),
+        timestamp=datetime.fromtimestamp(best_bar["t"] / 1000, timezone.utc).isoformat(
+            timespec="seconds"
+        ),
         bar_count=len(bars),
-        first_timestamp=datetime.fromtimestamp(bars[0]["t"] / 1000, timezone.utc).isoformat(timespec="seconds"),
-        latest_timestamp=datetime.fromtimestamp(bars[-1]["t"] / 1000, timezone.utc).isoformat(timespec="seconds"),
+        first_timestamp=datetime.fromtimestamp(
+            bars[0]["t"] / 1000, timezone.utc
+        ).isoformat(timespec="seconds"),
+        latest_timestamp=datetime.fromtimestamp(
+            bars[-1]["t"] / 1000, timezone.utc
+        ).isoformat(timespec="seconds"),
     )
 
 
@@ -348,8 +389,12 @@ def investment_history_summary():
 
     closes = [bar["c"] for bar in bars]
     return jsonify(
-        first_date=datetime.fromtimestamp(bars[0]["t"] / 1000, timezone.utc).date().isoformat(),
-        latest_date=datetime.fromtimestamp(bars[-1]["t"] / 1000, timezone.utc).date().isoformat(),
+        first_date=datetime.fromtimestamp(bars[0]["t"] / 1000, timezone.utc)
+        .date()
+        .isoformat(),
+        latest_date=datetime.fromtimestamp(bars[-1]["t"] / 1000, timezone.utc)
+        .date()
+        .isoformat(),
         data_points=len(bars),
         average=statistics.fmean(closes),
         median=statistics.median(closes),
