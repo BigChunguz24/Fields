@@ -133,3 +133,8 @@ docker build -t image_name .
 docker run --rm -p 5000:5000 image_name
 ```
 4) Finally, open ```http://localhost:5000``` in the browser
+-----------------------------------------------------------------------------
+## Data Providers (API Keys)
+Some API keys need to be set as environment variables. We can get them directly 
+from the providers as follows:
+1) https://massive.com/ --- MASSIVE_API_KEY

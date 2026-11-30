@@ -4,29 +4,515 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>Investments Tracker | Physics Factory</title>
+    <title>Anthropic (ANT) Live Chart | Physics Factory</title>
 
     <link rel="stylesheet" href="{{ url_for('static', filename='000_body.css') }}">
     <link rel="stylesheet" href="{{ url_for('static', filename='001_header.css') }}">
     <link rel="stylesheet" href="{{ url_for('static', filename='003_section.css') }}">
     <link rel="stylesheet" href="{{ url_for('static', filename='006_text.css') }}">
+    <style>
+        :root {
+            --market-bg: #101318;
+            --market-panel: #191e25;
+            --market-muted: #9ba5b2;
+            --market-green: #25c685;
+        }
+
+        .chart-toolbar {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 1rem;
+            flex-wrap: wrap;
+            margin-bottom: 1rem;
+        }
+
+        .chart-toolbar label {
+            font-weight: 600;
+        }
+
+        .chart-toolbar select,
+        .period-button {
+            border: 1px solid #c8cdd3;
+            border-radius: 6px;
+            background: white;
+            color: inherit;
+            padding: 0.55rem 0.75rem;
+            font: inherit;
+        }
+
+        .market-card {
+            overflow: hidden;
+            border-radius: 12px;
+            background: var(--market-bg);
+            color: #f2f5f8;
+            box-shadow: 0 8px 28px rgba(0, 0, 0, 0.16);
+        }
+
+        .market-card-header {
+            display: flex;
+            align-items: flex-start;
+            justify-content: space-between;
+            gap: 1rem;
+            padding: 1.4rem 1.5rem 0.8rem;
+        }
+
+        .market-card h3 {
+            margin: 0;
+            color: #f2f5f8;
+        }
+
+        .market-exchange,
+        .market-data-note {
+            color: var(--market-muted);
+            font-size: 0.85rem;
+        }
+
+        .market-description {
+            margin: 0.7rem 0 0;
+            color: var(--market-muted);
+        }
+
+        .market-periods {
+            display: flex;
+            gap: 0.4rem;
+            padding: 0.5rem 1.5rem 0.8rem;
+        }
+
+        .period-button {
+            min-width: 2.8rem;
+            padding: 0.4rem 0.65rem;
+            border-color: transparent;
+            background: transparent;
+            color: var(--market-muted);
+            cursor: pointer;
+        }
+
+        .period-button[aria-pressed="true"] {
+            background: #27342f;
+            color: var(--market-green);
+        }
+
+        .chart-frame {
+            width: 100%;
+            height: min(62vh, 560px);
+            min-height: 360px;
+            border: 0;
+            display: block;
+        }
+
+        #tradingview-frame {
+            height: min(72vh, 680px);
+            min-height: 420px;
+        }
+
+        .market-data-note {
+            padding: 0.6rem 1.5rem 1.1rem;
+            margin: 0;
+        }
+
+        .chart-credit {
+            margin-top: 0.75rem;
+            font-size: 0.9rem;
+        }
+
+        .data-source-test {
+            margin-top: 2rem;
+            padding-top: 1.5rem;
+            border-top: 5px solid #29313b;
+        }
+
+        .data-source-card {
+            max-width: 760px;
+            padding: 1.25rem;
+            border: 1px solid #d5dbe2;
+            border-radius: 10px;
+            background: #f8fafc;
+        }
+
+        .data-source-card h3 {
+            margin-top: 0;
+        }
+
+        .data-source-status {
+            min-height: 1.5em;
+            margin-bottom: 0;
+        }
+
+        .data-source-status[data-state="error"] {
+            color: #a32121;
+        }
+
+        .data-source-status[data-state="success"] {
+            color: #176b3a;
+        }
+
+        .starting-price-form {
+            display: flex;
+            align-items: flex-end;
+            gap: 1rem;
+            flex-wrap: wrap;
+            margin-top: 1.5rem;
+            padding-top: 1.25rem;
+            border-top: 1px solid #d5dbe2;
+        }
+
+        .starting-price-control {
+            display: grid;
+            gap: 0.35rem;
+        }
+
+        .starting-price-control input {
+            width: 10rem;
+            border: 1px solid #aeb8c3;
+            border-radius: 6px;
+            padding: 0.55rem 0.7rem;
+            font: inherit;
+        }
+
+        .starting-price-help {
+            max-width: 430px;
+            margin: 0;
+            color: #586574;
+            font-size: 0.9rem;
+        }
+
+        .starting-price-result {
+            flex-basis: 100%;
+            margin: 0;
+        }
+
+        .history-summary {
+            margin-top: 1.25rem;
+            padding: 1rem;
+            border-radius: 8px;
+            background: #edf2f7;
+        }
+
+        .history-summary h4 {
+            margin: 0 0 0.75rem;
+        }
+
+        .history-summary-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(135px, 1fr));
+            gap: 0.75rem;
+        }
+
+        .history-stat {
+            display: grid;
+            gap: 0.2rem;
+        }
+
+        .history-stat dt {
+            color: #586574;
+            font-size: 0.85rem;
+        }
+
+        .history-stat dd {
+            margin: 0;
+            font-weight: 700;
+            font-variant-numeric: tabular-nums;
+        }
+
+        .history-summary-note {
+            margin: 0.8rem 0 0;
+            color: #586574;
+            font-size: 0.85rem;
+        }
+
+        .baseline-summary {
+            flex-basis: 100%;
+            padding: 1rem;
+            border-radius: 8px;
+            background: #edf2f7;
+        }
+
+        .baseline-summary h4 {
+            margin: 0 0 0.75rem;
+        }
+
+        .baseline-summary dl {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+            gap: 0.75rem;
+            margin: 0;
+        }
+
+        .baseline-summary dt {
+            color: #586574;
+            font-size: 0.85rem;
+        }
+
+        .baseline-summary dd {
+            margin: 0.2rem 0 0;
+            font-weight: 700;
+            font-variant-numeric: tabular-nums;
+        }
+
+        [hidden] {
+            display: none !important;
+        }
+
+        @media (max-width: 600px) {
+            .market-card-header {
+                padding: 1rem 1rem 0.6rem;
+            }
+
+            .market-periods {
+                padding-right: 1rem;
+                padding-left: 1rem;
+            }
+
+            .market-data-note {
+                padding-right: 1rem;
+                padding-left: 1rem;
+            }
+        }
+    </style>
 </head>
 
 <body>
     <header>
-        <h1>Investments Tracker</h1>
+        <h1>Anthropic (NASDAQ: ANT)</h1>
     </header>
 
     <main>
         <section>
-            <h2>Simulation</h2>
-            <p>
-                This page is the starting point for the investments simulation.
-            </p>
+            <div class="chart-toolbar">
+                <h2>Price chart</h2>
+                <label for="chart-style">Chart style</label>
+                <select id="chart-style">
+                    <option value="market">Trading212 style</option>
+                    <option value="tradingview">TradingView chart</option>
+                </select>
+            </div>
+
+            <div id="market-view" class="market-card">
+                <div class="market-card-header">
+                    <div>
+                        <h3>Anthropic</h3>
+                        <div class="market-exchange">NASDAQ · ANT</div>
+                        <p class="market-description">NASDAQ: ANT · Anthropic, PBC · USD</p>
+                    </div>
+                    <span class="market-exchange">Market data</span>
+                </div>
+                <div class="market-periods" role="group" aria-label="Chart interval">
+                    <button class="period-button" type="button" data-interval="1" aria-pressed="true">1m</button>
+                    <button class="period-button" type="button" data-interval="5" aria-pressed="false">5m</button>
+                    <button class="period-button" type="button" data-interval="60" aria-pressed="false">1h</button>
+                    <button class="period-button" type="button" data-interval="D" aria-pressed="false">1D</button>
+                    <button class="period-button" type="button" data-interval="M" aria-pressed="false">1M</button>
+                </div>
+                <iframe
+                    id="market-frame"
+                    class="chart-frame"
+                    title="Anthropic (NASDAQ: ANT) simplified live price chart"
+                    data-base-url="https://www.tradingview.com/widgetembed/?frameElementId=tradingview_ant_market&symbol=NASDAQ%3AANT&hidesidetoolbar=1&symboledit=0&saveimage=0&toolbarbg=101318&studies=[]&theme=dark&style=3&timezone=Etc%2FUTC&withdateranges=0&hideideas=1&allow_symbol_change=0&locale=en&hide_top_toolbar=1&hide_legend=0&hide_volume=1&backgroundColor=%23101318&gridColor=%23101318"
+                    loading="lazy"
+                    allowtransparency="true"
+                    scrolling="no">
+                </iframe>
+                <p class="market-data-note">Chart and quotes are provided by TradingView. Availability and quote delay depend on the provider and your market data entitlements.</p>
+            </div>
+
+            <div id="tradingview-view" hidden>
+                <iframe
+                    id="tradingview-frame"
+                    class="chart-frame"
+                    title="Anthropic (NASDAQ: ANT) TradingView chart"
+                    src="https://www.tradingview.com/widgetembed/?frameElementId=tradingview_ant&symbol=NASDAQ%3AANT&interval=1&hidesidetoolbar=1&symboledit=0&saveimage=0&toolbarbg=f1f3f6&studies=[]&theme=light&style=1&timezone=Etc%2FUTC&withdateranges=1&hideideas=1&allow_symbol_change=0&locale=en"
+                    loading="lazy"
+                    allowtransparency="true"
+                    scrolling="no">
+                </iframe>
+                <p class="chart-credit">Market data and chart provided by <a href="https://www.tradingview.com/symbols/NASDAQ-ANT/" target="_blank" rel="noopener noreferrer">TradingView</a>.</p>
+            </div>
+        </section>
+
+        <section class="data-source-test" aria-labelledby="data-source-heading">
+            <h2 id="data-source-heading">Historical data source test</h2>
+            <div class="data-source-card">
+                <h3>Massive · ANT · 1-minute bars</h3>
+                <p>
+                    This test requests recent historical minute bars for ANT from Massive.
+                    The API key stays on the server and must be configured as
+                    <code>MASSIVE_API_KEY</code> in the app environment.
+                </p>
+                <p>
+                    Massive lists minute aggregates on its free Stocks Basic plan, but
+                    recent intraday availability is subject to that plan's end-of-day
+                    restriction. This check will show what the configured key actually returns.
+                </p>
+                <button id="test-data-source" type="button">Test ANT data access</button>
+                <p id="data-source-status" class="data-source-status" role="status" aria-live="polite">
+                    Not checked yet.
+                </p>
+                <div id="data-source-result" hidden></div>
+                <p><a href="https://massive.com/pricing" target="_blank" rel="noopener noreferrer">Massive plan details</a></p>
+
+                <div class="history-summary" aria-labelledby="history-summary-heading">
+                    <h4 id="history-summary-heading">Available ANT price data</h4>
+                    <p id="history-summary-status" role="status" aria-live="polite">Loading historical price summary…</p>
+                    <dl id="history-summary-grid" class="history-summary-grid" hidden>
+                        <div class="history-stat"><dt>Starting date</dt><dd id="history-first-date"></dd></div>
+                        <div class="history-stat"><dt>End date</dt><dd id="history-latest-date"></dd></div>
+                        <div class="history-stat"><dt>Data points</dt><dd id="history-count"></dd></div>
+                        <div class="history-stat"><dt>Average close</dt><dd id="history-average"></dd></div>
+                        <div class="history-stat"><dt>Median close</dt><dd id="history-median"></dd></div>
+                        <div class="history-stat"><dt>Maximum close</dt><dd id="history-maximum"></dd></div>
+                        <div class="history-stat"><dt>Minimum close</dt><dd id="history-minimum"></dd></div>
+                    </dl>
+                    <p class="history-summary-note">Price statistics use one-minute closing prices. The minimum and maximum show the available bounds for starting price Y.</p>
+                </div>
+
+                <form id="starting-price-form" class="starting-price-form">
+                    <div class="starting-price-control">
+                        <label for="investment-amount">Investment X (USD)</label>
+                        <input id="investment-amount" name="investment" type="number" min="0.01" step="0.01" placeholder="e.g. 1,000.00" required>
+                    </div>
+                    <div class="starting-price-control">
+                        <label for="starting-price">Starting price Y (USD per share)</label>
+                        <input id="starting-price" name="price" type="number" min="0.01" step="0.01" placeholder="e.g. 85.00" required>
+                    </div>
+                    <button id="find-starting-time" type="submit">Run historical simulation</button>
+                    <p class="starting-price-help">
+                        X is the simulated starting cash, invested as fractional shares. We compare Y with each historical one-minute closing price. T is the timestamp of the closest bar; if multiple bars are equally close, we choose the earliest. This baseline assumes a buy at that close and excludes fees, taxes, and slippage.
+                    </p>
+                    <p id="starting-price-result" class="starting-price-result" role="status" aria-live="polite"></p>
+                    <div id="baseline-summary" class="baseline-summary" hidden>
+                        <h4>Buy-and-hold baseline</h4>
+                        <dl>
+                            <div><dt>Starting timestamp T</dt><dd id="baseline-start"></dd></div>
+                            <div><dt>Entry price</dt><dd id="baseline-entry-price"></dd></div>
+                            <div><dt>Shares acquired</dt><dd id="baseline-shares"></dd></div>
+                            <div><dt>Ending stock price</dt><dd id="baseline-ending-price"></dd></div>
+                            <div><dt>Ending portfolio value</dt><dd id="baseline-ending-value"></dd></div>
+                            <div><dt>Gain / loss</dt><dd id="baseline-profit-loss"></dd></div>
+                            <div><dt>Return</dt><dd id="baseline-return"></dd></div>
+                            <div><dt>Bars replayed</dt><dd id="baseline-data-points"></dd></div>
+                        </dl>
+                    </div>
+                </form>
+            </div>
         </section>
 
         <p><a href="{{ url_for('home') }}">Return to the main page</a></p>
     </main>
+
+    <script>
+        const chartStyle = document.getElementById("chart-style");
+        const marketView = document.getElementById("market-view");
+        const tradingView = document.getElementById("tradingview-view");
+        const marketFrame = document.getElementById("market-frame");
+        const marketChartBase = marketFrame.dataset.baseUrl;
+        const testDataSourceButton = document.getElementById("test-data-source");
+        const dataSourceStatus = document.getElementById("data-source-status");
+        const dataSourceResult = document.getElementById("data-source-result");
+        const startingPriceForm = document.getElementById("starting-price-form");
+        const startingPriceInput = document.getElementById("starting-price");
+        const findStartingTimeButton = document.getElementById("find-starting-time");
+        const startingPriceResult = document.getElementById("starting-price-result");
+        const historySummaryStatus = document.getElementById("history-summary-status");
+        const historySummaryGrid = document.getElementById("history-summary-grid");
+
+        async function loadHistorySummary() {
+            try {
+                const response = await fetch("{{ url_for('investment_history_summary') }}");
+                const result = await response.json();
+                if (!response.ok) {
+                    throw new Error(result.error || "Could not load the historical price summary.");
+                }
+                document.getElementById("history-first-date").textContent = result.first_date;
+                document.getElementById("history-latest-date").textContent = result.latest_date;
+                document.getElementById("history-count").textContent = Number(result.data_points).toLocaleString();
+                document.getElementById("history-average").textContent = `$${Number(result.average).toFixed(4)}`;
+                document.getElementById("history-median").textContent = `$${Number(result.median).toFixed(4)}`;
+                document.getElementById("history-maximum").textContent = `$${Number(result.maximum).toFixed(4)}`;
+                document.getElementById("history-minimum").textContent = `$${Number(result.minimum).toFixed(4)}`;
+                historySummaryGrid.hidden = false;
+                historySummaryStatus.hidden = true;
+            } catch (error) {
+                historySummaryStatus.textContent = error.message;
+            }
+        }
+
+        loadHistorySummary();
+
+        marketFrame.src = `${marketChartBase}&interval=1`;
+
+        chartStyle.addEventListener("change", () => {
+            const showMarketStyle = chartStyle.value === "market";
+            marketView.hidden = !showMarketStyle;
+            tradingView.hidden = showMarketStyle;
+        });
+
+        document.querySelectorAll(".period-button").forEach((button) => {
+            button.addEventListener("click", () => {
+                document.querySelectorAll(".period-button").forEach((period) => {
+                    period.setAttribute("aria-pressed", "false");
+                });
+                button.setAttribute("aria-pressed", "true");
+                marketFrame.src = `${marketChartBase}&interval=${button.dataset.interval}`;
+            });
+        });
+
+        testDataSourceButton.addEventListener("click", async () => {
+            testDataSourceButton.disabled = true;
+            dataSourceStatus.dataset.state = "";
+            dataSourceStatus.textContent = "Checking Massive for recent ANT minute bars…";
+            dataSourceResult.hidden = true;
+            try {
+                const response = await fetch("{{ url_for('test_investment_data_source') }}");
+                const result = await response.json();
+                if (!response.ok) {
+                    throw new Error(result.error || "The data source check failed.");
+                }
+                dataSourceStatus.dataset.state = "success";
+                dataSourceStatus.textContent = `Received ${result.count} minute bars. Latest bar: ${result.latest_timestamp} (UTC).`;
+                dataSourceResult.hidden = false;
+                dataSourceResult.textContent = `ANT (${result.ticker}) · ${result.first_timestamp} to ${result.latest_timestamp} UTC · latest close: $${result.latest_close}`;
+            } catch (error) {
+                dataSourceStatus.dataset.state = "error";
+                dataSourceStatus.textContent = error.message;
+            } finally {
+                testDataSourceButton.disabled = false;
+            }
+        });
+
+        startingPriceForm.addEventListener("submit", async (event) => {
+            event.preventDefault();
+            findStartingTimeButton.disabled = true;
+            document.getElementById("baseline-summary").hidden = true;
+            startingPriceResult.textContent = "Searching ANT historical minute bars…";
+            try {
+                const params = new URLSearchParams({
+                    investment: document.getElementById("investment-amount").value,
+                    price: startingPriceInput.value,
+                });
+                const response = await fetch(`{{ url_for('run_investment_baseline') }}?${params}`);
+                const result = await response.json();
+                if (!response.ok) {
+                    throw new Error(result.error || "Could not run the historical simulation.");
+                }
+                window.investmentBaselineTimeline = result.timeline;
+                startingPriceResult.textContent = `Closest close to Y: $${Number(result.entry_price).toFixed(4)} (difference $${Number(result.price_difference).toFixed(4)}).`;
+                document.getElementById("baseline-start").textContent = `${result.start_timestamp} UTC`;
+                document.getElementById("baseline-entry-price").textContent = `$${Number(result.entry_price).toFixed(4)}`;
+                document.getElementById("baseline-shares").textContent = Number(result.shares).toFixed(6);
+                document.getElementById("baseline-ending-price").textContent = `$${Number(result.ending_price).toFixed(4)}`;
+                document.getElementById("baseline-ending-value").textContent = `$${Number(result.ending_value).toFixed(2)}`;
+                document.getElementById("baseline-profit-loss").textContent = `${Number(result.profit_loss) >= 0 ? "+" : "−"}$${Math.abs(Number(result.profit_loss)).toFixed(2)}`;
+                document.getElementById("baseline-return").textContent = `${Number(result.return_percent) >= 0 ? "+" : ""}${Number(result.return_percent).toFixed(2)}%`;
+                document.getElementById("baseline-data-points").textContent = Number(result.data_points).toLocaleString();
+                document.getElementById("baseline-summary").hidden = false;
+            } catch (error) {
+                startingPriceResult.textContent = error.message;
+            } finally {
+                findStartingTimeButton.disabled = false;
+            }
+        });
+    </script>
 </body>
 
 </html>
