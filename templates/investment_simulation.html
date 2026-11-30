@@ -1,0 +1,32 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Investments Tracker | Physics Factory</title>
+
+    <link rel="stylesheet" href="{{ url_for('static', filename='000_body.css') }}">
+    <link rel="stylesheet" href="{{ url_for('static', filename='001_header.css') }}">
+    <link rel="stylesheet" href="{{ url_for('static', filename='003_section.css') }}">
+    <link rel="stylesheet" href="{{ url_for('static', filename='006_text.css') }}">
+</head>
+
+<body>
+    <header>
+        <h1>Investments Tracker</h1>
+    </header>
+
+    <main>
+        <section>
+            <h2>Simulation</h2>
+            <p>
+                This page is the starting point for the investments simulation.
+            </p>
+        </section>
+
+        <p><a href="{{ url_for('home') }}">Return to the main page</a></p>
+    </main>
+</body>
+
+</html>

@@ -57,5 +57,10 @@ def planet_trajectory():
     return render_template("planet_trajectory.html")
 
 
+@app.route("/investment-simulation", methods=["GET", "POST"])
+def investment_simulation():
+    return render_template("investment_simulation.html")
+
+
 if __name__ == "__main__":
     app.run(debug=True)
