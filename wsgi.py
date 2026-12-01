@@ -322,9 +322,9 @@ def build_sell_high_buy_low_simulation(
 
         if side:
             triggers += 1
-            timestamp = datetime.fromtimestamp(
-                bar["t"] / 1000, timezone.utc
-            ).isoformat(timespec="seconds")
+            timestamp = datetime.fromtimestamp(bar["t"] / 1000, timezone.utc).isoformat(
+                timespec="seconds"
+            )
             if side == "SELL":
                 if shares + 1e-9 >= trade_quantity:
                     shares = max(0.0, shares - trade_quantity)
@@ -360,7 +360,9 @@ def build_sell_high_buy_low_simulation(
 
     final_point = timeline[-1]
     strategy_trades = trades[1:]
-    executed_trades = [trade for trade in strategy_trades if trade["status"] == "executed"]
+    executed_trades = [
+        trade for trade in strategy_trades if trade["status"] == "executed"
+    ]
     executed_buy_count = sum(
         trade["side"] == "BUY" and trade["status"] == "executed" for trade in trades
     )
@@ -523,10 +525,23 @@ def run_investment_strategy():
         lower_limit = float(request.args.get("lower_limit", ""))
         trade_quantity = int(request.args.get("trade_quantity", ""))
     except ValueError:
-        return jsonify(error="Enter valid values for investment, price limits, and share quantity."), 400
+        return (
+            jsonify(
+                error="Enter valid values for investment, price limits, and share quantity."
+            ),
+            400,
+        )
 
-    if not all(math.isfinite(value) and value > 0 for value in (investment, target_price, upper_limit, lower_limit)):
-        return jsonify(error="Investment, starting price, and both limits must be greater than zero."), 400
+    if not all(
+        math.isfinite(value) and value > 0
+        for value in (investment, target_price, upper_limit, lower_limit)
+    ):
+        return (
+            jsonify(
+                error="Investment, starting price, and both limits must be greater than zero."
+            ),
+            400,
+        )
     if upper_limit <= lower_limit:
         return jsonify(error="Upper limit must be greater than lower limit."), 400
     if trade_quantity < 1:
