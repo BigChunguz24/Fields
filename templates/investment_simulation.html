@@ -123,20 +123,43 @@
         }
 
         .data-source-card {
-            max-width: 760px;
+            width: 100%;
+            max-width: none;
+            box-sizing: border-box;
             padding: 1.25rem;
             border: 1px solid #d5dbe2;
             border-radius: 10px;
             background: #f8fafc;
+            font-size: 1.1rem;
+            line-height: 1.45;
         }
 
         .data-source-card h3 {
             margin-top: 0;
+            font-size: 1.6rem;
+            line-height: 1.25;
+        }
+
+        .data-source-card button {
+            padding: 0.65rem 1rem;
+            border: 1px solid #176b3a;
+            border-radius: 6px;
+            background: #176b3a;
+            color: white;
+            font: inherit;
+            font-weight: 700;
+            cursor: pointer;
+        }
+
+        .data-source-card button:disabled {
+            opacity: 0.65;
+            cursor: wait;
         }
 
         .data-source-status {
             min-height: 1.5em;
             margin-bottom: 0;
+            font-size: 1.05rem;
         }
 
         .data-source-status[data-state="error"] {
@@ -170,11 +193,54 @@
             font: inherit;
         }
 
+        .strategy-controls {
+            flex-basis: 100%;
+            min-width: 0;
+            margin: 0;
+            padding: 1rem;
+            border: 1px solid #c7d0da;
+            border-radius: 8px;
+        }
+
+        .strategy-controls legend {
+            padding: 0 0.4rem;
+            font-size: 1.2rem;
+            font-weight: 700;
+        }
+
+        .strategy-controls-note {
+            margin: 0 0 0.9rem;
+            color: #586574;
+            font-size: 1rem;
+        }
+
+        .strategy-control-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+            gap: 0.9rem;
+        }
+
+        .strategy-control {
+            display: grid;
+            gap: 0.35rem;
+        }
+
+        .strategy-control input {
+            box-sizing: border-box;
+            width: 100%;
+            min-height: 2.6rem;
+            border: 1px solid #aeb8c3;
+            border-radius: 6px;
+            padding: 0.55rem 0.7rem;
+            font: inherit;
+        }
+
         .starting-price-help {
-            max-width: 430px;
+            max-width: 560px;
             margin: 0;
             color: #586574;
-            font-size: 0.9rem;
+            font-size: 1rem;
+            line-height: 1.4;
         }
 
         .starting-price-result {
@@ -191,6 +257,7 @@
 
         .history-summary h4 {
             margin: 0 0 0.75rem;
+            font-size: 1.3rem;
         }
 
         .history-summary-grid {
@@ -206,19 +273,20 @@
 
         .history-stat dt {
             color: #586574;
-            font-size: 0.85rem;
+            font-size: 1rem;
         }
 
         .history-stat dd {
             margin: 0;
             font-weight: 700;
+            font-size: 1.15rem;
             font-variant-numeric: tabular-nums;
         }
 
         .history-summary-note {
             margin: 0.8rem 0 0;
             color: #586574;
-            font-size: 0.85rem;
+            font-size: 0.95rem;
         }
 
         .baseline-summary {
@@ -230,6 +298,7 @@
 
         .baseline-summary h4 {
             margin: 0 0 0.75rem;
+            font-size: 1.3rem;
         }
 
         .baseline-summary dl {
@@ -241,13 +310,43 @@
 
         .baseline-summary dt {
             color: #586574;
-            font-size: 0.85rem;
+            font-size: 1rem;
         }
 
         .baseline-summary dd {
             margin: 0.2rem 0 0;
             font-weight: 700;
+            font-size: 1.15rem;
             font-variant-numeric: tabular-nums;
+        }
+
+        .trade-count-line {
+            margin: 1rem 0 0.5rem;
+            font-weight: 700;
+        }
+
+        .trade-log-wrap {
+            width: 100%;
+        }
+
+        .trade-log {
+            width: 100%;
+            table-layout: fixed;
+            border-collapse: collapse;
+            background: white;
+            font-size: 0.95rem;
+            text-align: left;
+        }
+
+        .trade-log th,
+        .trade-log td {
+            padding: 0.55rem 0.7rem;
+            border-bottom: 1px solid #e0e5ea;
+            overflow-wrap: anywhere;
+        }
+
+        .trade-log th {
+            background: #e8edf2;
         }
 
         [hidden] {
@@ -375,7 +474,7 @@
                         <label for="starting-price">Starting price Y (USD per share)</label>
                         <input id="starting-price" name="price" type="number" min="0.01" step="0.01" placeholder="e.g. 85.00" required>
                     </div>
-                    <button id="find-starting-time" type="submit">Run historical simulation</button>
+                    <button id="find-starting-time" type="submit">Run buy-and-hold baseline</button>
                     <p class="starting-price-help">
                         X is the simulated starting cash, invested as fractional shares. We compare Y with each historical one-minute closing price. T is the timestamp of the closest bar; if multiple bars are equally close, we choose the earliest. This baseline assumes a buy at that close and excludes fees, taxes, and slippage.
                     </p>
@@ -391,7 +490,63 @@
                             <div><dt>Gain / loss</dt><dd id="baseline-profit-loss"></dd></div>
                             <div><dt>Return</dt><dd id="baseline-return"></dd></div>
                             <div><dt>Bars replayed</dt><dd id="baseline-data-points"></dd></div>
+                            <div><dt>Executed buys</dt><dd id="baseline-buy-count"></dd></div>
+                            <div><dt>Executed sells</dt><dd id="baseline-sell-count"></dd></div>
                         </dl>
+                        <p class="trade-count-line" id="baseline-trade-count"></p>
+                        <div class="trade-log-wrap">
+                            <table class="trade-log">
+                                <thead><tr><th>Timestamp (UTC)</th><th>Side</th><th>Shares</th><th>Price</th><th>Cash amount</th><th>Status</th></tr></thead>
+                                <tbody id="baseline-trades-body"></tbody>
+                            </table>
+                        </div>
+                    </div>
+                </form>
+
+                <form id="strategy-form" class="starting-price-form">
+                    <fieldset class="strategy-controls">
+                        <legend>Sell-high / buy-low strategy</legend>
+                        <p class="strategy-controls-note">This simulation uses the same Investment X and starting price Y entered above. It buys when a minute close crosses below the lower limit and sells when a minute close crosses above the upper limit. Each crossing triggers at most one trade until the price crosses back.</p>
+                        <div class="strategy-control-grid">
+                            <div class="strategy-control">
+                                <label for="upper-limit">Upper limit (sell above, USD)</label>
+                                <input id="upper-limit" name="upper_limit" type="number" min="0.01" step="0.01" placeholder="e.g. 100.00" required>
+                            </div>
+                            <div class="strategy-control">
+                                <label for="lower-limit">Lower limit (buy below, USD)</label>
+                                <input id="lower-limit" name="lower_limit" type="number" min="0.01" step="0.01" placeholder="e.g. 80.00" required>
+                            </div>
+                            <div class="strategy-control">
+                                <label for="trade-quantity">Shares per trigger</label>
+                                <input id="trade-quantity" name="trade_quantity" type="number" min="1" step="1" value="2" required>
+                            </div>
+                        </div>
+                    </fieldset>
+                    <button id="run-strategy" type="submit">Run sell-high-buy-low simulation</button>
+                    <p id="strategy-status" class="starting-price-result" role="status" aria-live="polite"></p>
+                    <div id="strategy-summary" class="baseline-summary" hidden>
+                        <h4>Sell-high / buy-low results</h4>
+                        <dl>
+                            <div><dt>Starting timestamp T</dt><dd id="strategy-start"></dd></div>
+                            <div><dt>Ending stock price</dt><dd id="strategy-ending-price"></dd></div>
+                            <div><dt>Ending cash</dt><dd id="strategy-ending-cash"></dd></div>
+                            <div><dt>Ending shares</dt><dd id="strategy-ending-shares"></dd></div>
+                            <div><dt>Ending portfolio value</dt><dd id="strategy-ending-value"></dd></div>
+                            <div><dt>Gain / loss</dt><dd id="strategy-profit-loss"></dd></div>
+                            <div><dt>Return</dt><dd id="strategy-return"></dd></div>
+                            <div><dt>Executed rule trades</dt><dd id="strategy-trades"></dd></div>
+                            <div><dt>Skipped triggers</dt><dd id="strategy-skipped"></dd></div>
+                            <div><dt>Bars replayed</dt><dd id="strategy-data-points"></dd></div>
+                            <div><dt>Executed buys</dt><dd id="strategy-buy-count"></dd></div>
+                            <div><dt>Executed sells</dt><dd id="strategy-sell-count"></dd></div>
+                        </dl>
+                        <p class="trade-count-line" id="strategy-trade-count"></p>
+                        <div class="trade-log-wrap">
+                            <table class="trade-log">
+                                <thead><tr><th>Timestamp (UTC)</th><th>Side</th><th>Shares</th><th>Price</th><th>Cash amount</th><th>Status</th></tr></thead>
+                                <tbody id="strategy-trades-body"></tbody>
+                            </table>
+                        </div>
                     </div>
                 </form>
             </div>
@@ -410,11 +565,41 @@
         const dataSourceStatus = document.getElementById("data-source-status");
         const dataSourceResult = document.getElementById("data-source-result");
         const startingPriceForm = document.getElementById("starting-price-form");
+        const strategyForm = document.getElementById("strategy-form");
         const startingPriceInput = document.getElementById("starting-price");
         const findStartingTimeButton = document.getElementById("find-starting-time");
         const startingPriceResult = document.getElementById("starting-price-result");
+        const upperLimitInput = document.getElementById("upper-limit");
+        const lowerLimitInput = document.getElementById("lower-limit");
+        const runStrategyButton = document.getElementById("run-strategy");
+        const strategyStatus = document.getElementById("strategy-status");
         const historySummaryStatus = document.getElementById("history-summary-status");
         const historySummaryGrid = document.getElementById("history-summary-grid");
+
+        function renderTradeTable(bodyId, trades) {
+            const body = document.getElementById(bodyId);
+            body.replaceChildren();
+            trades.forEach((trade) => {
+                const row = document.createElement("tr");
+                const status = trade.status === "skipped"
+                    ? `Skipped — ${trade.reason}`
+                    : `Executed — ${trade.reason}`;
+                const values = [
+                    trade.timestamp,
+                    trade.side,
+                    Number(trade.shares).toFixed(6),
+                    `$${Number(trade.price).toFixed(4)}`,
+                    `$${Number(trade.cash_amount).toFixed(2)}`,
+                    status,
+                ];
+                values.forEach((value) => {
+                    const cell = document.createElement("td");
+                    cell.textContent = value;
+                    row.appendChild(cell);
+                });
+                body.appendChild(row);
+            });
+        }
 
         async function loadHistorySummary() {
             try {
@@ -505,11 +690,68 @@
                 document.getElementById("baseline-profit-loss").textContent = `${Number(result.profit_loss) >= 0 ? "+" : "−"}$${Math.abs(Number(result.profit_loss)).toFixed(2)}`;
                 document.getElementById("baseline-return").textContent = `${Number(result.return_percent) >= 0 ? "+" : ""}${Number(result.return_percent).toFixed(2)}%`;
                 document.getElementById("baseline-data-points").textContent = Number(result.data_points).toLocaleString();
+                document.getElementById("baseline-buy-count").textContent = Number(result.executed_buy_count).toLocaleString();
+                document.getElementById("baseline-sell-count").textContent = Number(result.executed_sell_count).toLocaleString();
+                document.getElementById("baseline-trade-count").textContent = `Executed trades: ${Number(result.executed_trade_count).toLocaleString()}`;
+                renderTradeTable("baseline-trades-body", result.trades);
                 document.getElementById("baseline-summary").hidden = false;
             } catch (error) {
                 startingPriceResult.textContent = error.message;
             } finally {
                 findStartingTimeButton.disabled = false;
+            }
+        });
+
+        lowerLimitInput.addEventListener("input", () => lowerLimitInput.setCustomValidity(""));
+        upperLimitInput.addEventListener("input", () => lowerLimitInput.setCustomValidity(""));
+
+        strategyForm.addEventListener("submit", async (event) => {
+            event.preventDefault();
+            if (Number(lowerLimitInput.value) >= Number(upperLimitInput.value)) {
+                lowerLimitInput.setCustomValidity("Lower limit must be less than upper limit.");
+                lowerLimitInput.reportValidity();
+                return;
+            }
+
+            runStrategyButton.disabled = true;
+            document.getElementById("strategy-summary").hidden = true;
+            strategyStatus.textContent = "Replaying the historical prices with these strategy rules…";
+            try {
+                const params = new URLSearchParams({
+                    investment: document.getElementById("investment-amount").value,
+                    price: startingPriceInput.value,
+                    upper_limit: upperLimitInput.value,
+                    lower_limit: lowerLimitInput.value,
+                    trade_quantity: document.getElementById("trade-quantity").value,
+                });
+                const response = await fetch(`{{ url_for('run_investment_strategy') }}?${params}`);
+                const result = await response.json();
+                if (!response.ok) {
+                    throw new Error(result.error || "Could not run the strategy simulation.");
+                }
+
+                window.investmentStrategyTimeline = result.timeline;
+                window.investmentStrategyTrades = result.trades;
+                strategyStatus.textContent = `Started at ${result.start_timestamp} UTC using the same X and Y as the buy-and-hold baseline.`;
+                document.getElementById("strategy-start").textContent = `${result.start_timestamp} UTC`;
+                document.getElementById("strategy-ending-price").textContent = `$${Number(result.ending_price).toFixed(4)}`;
+                document.getElementById("strategy-ending-cash").textContent = `$${Number(result.ending_cash).toFixed(2)}`;
+                document.getElementById("strategy-ending-shares").textContent = Number(result.ending_shares).toFixed(6);
+                document.getElementById("strategy-ending-value").textContent = `$${Number(result.ending_value).toFixed(2)}`;
+                document.getElementById("strategy-profit-loss").textContent = `${Number(result.profit_loss) >= 0 ? "+" : "−"}$${Math.abs(Number(result.profit_loss)).toFixed(2)}`;
+                document.getElementById("strategy-return").textContent = `${Number(result.return_percent) >= 0 ? "+" : ""}${Number(result.return_percent).toFixed(2)}%`;
+                document.getElementById("strategy-trades").textContent = Number(result.strategy_trade_count).toLocaleString();
+                document.getElementById("strategy-skipped").textContent = Number(result.skipped_trade_count).toLocaleString();
+                document.getElementById("strategy-data-points").textContent = Number(result.data_points).toLocaleString();
+                document.getElementById("strategy-buy-count").textContent = Number(result.executed_buy_count).toLocaleString();
+                document.getElementById("strategy-sell-count").textContent = Number(result.executed_sell_count).toLocaleString();
+                document.getElementById("strategy-trade-count").textContent = `Executed trades: ${Number(result.executed_trade_count).toLocaleString()} (buys and sells, including the initial buy).`;
+                renderTradeTable("strategy-trades-body", result.trades);
+                document.getElementById("strategy-summary").hidden = false;
+            } catch (error) {
+                strategyStatus.textContent = error.message;
+            } finally {
+                runStrategyButton.disabled = false;
             }
         });
     </script>

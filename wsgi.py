@@ -249,15 +249,148 @@ def build_historical_baseline(bars, investment, target_price):
         "profit_loss": final_value - investment,
         "return_percent": ((final_value / investment) - 1) * 100,
         "data_points": len(timeline),
-        "trade_log": [
+        "trades": [
             {
                 "timestamp": timeline[0]["timestamp"],
                 "side": "BUY",
                 "shares": shares,
                 "price": entry_price,
                 "cash_amount": investment,
+                "status": "executed",
+                "reason": "Initial investment",
             }
         ],
+        "executed_buy_count": 1,
+        "executed_sell_count": 0,
+        "executed_trade_count": 1,
+        "timeline": timeline,
+    }
+
+
+def build_sell_high_buy_low_simulation(
+    bars, investment, target_price, upper_limit, lower_limit, trade_quantity
+):
+    start_index = min(
+        range(len(bars)), key=lambda index: abs(bars[index]["c"] - target_price)
+    )
+    entry_bar = bars[start_index]
+    entry_price = entry_bar["c"]
+    cash = 0.0
+    shares = investment / entry_price
+    timeline = []
+    trades = [
+        {
+            "timestamp": datetime.fromtimestamp(
+                entry_bar["t"] / 1000, timezone.utc
+            ).isoformat(timespec="seconds"),
+            "side": "BUY",
+            "shares": shares,
+            "price": entry_price,
+            "cash_amount": investment,
+            "status": "executed",
+            "reason": "Initial investment",
+        }
+    ]
+    triggers = 0
+
+    def add_timeline_point(bar):
+        market_value = shares * bar["c"]
+        portfolio_value = cash + market_value
+        timeline.append(
+            {
+                "timestamp": datetime.fromtimestamp(
+                    bar["t"] / 1000, timezone.utc
+                ).isoformat(timespec="seconds"),
+                "price": bar["c"],
+                "cash": cash,
+                "shares": shares,
+                "portfolio_value": portfolio_value,
+                "profit_loss": portfolio_value - investment,
+            }
+        )
+
+    add_timeline_point(entry_bar)
+    previous_close = entry_price
+
+    for bar in bars[start_index + 1 :]:
+        current_close = bar["c"]
+        side = None
+        if previous_close <= upper_limit and current_close > upper_limit:
+            side = "SELL"
+        elif previous_close >= lower_limit and current_close < lower_limit:
+            side = "BUY"
+
+        if side:
+            triggers += 1
+            timestamp = datetime.fromtimestamp(
+                bar["t"] / 1000, timezone.utc
+            ).isoformat(timespec="seconds")
+            if side == "SELL":
+                if shares + 1e-9 >= trade_quantity:
+                    shares = max(0.0, shares - trade_quantity)
+                    cash += trade_quantity * current_close
+                    status = "executed"
+                    reason = "Upper limit crossed"
+                else:
+                    status = "skipped"
+                    reason = "Not enough shares to sell the full quantity"
+            elif cash + 1e-9 >= trade_quantity * current_close:
+                cash = max(0.0, cash - trade_quantity * current_close)
+                shares += trade_quantity
+                status = "executed"
+                reason = "Lower limit crossed"
+            else:
+                status = "skipped"
+                reason = "Not enough cash to buy the full quantity"
+
+            trades.append(
+                {
+                    "timestamp": timestamp,
+                    "side": side,
+                    "shares": trade_quantity,
+                    "price": current_close,
+                    "cash_amount": trade_quantity * current_close,
+                    "status": status,
+                    "reason": reason,
+                }
+            )
+
+        add_timeline_point(bar)
+        previous_close = current_close
+
+    final_point = timeline[-1]
+    strategy_trades = trades[1:]
+    executed_trades = [trade for trade in strategy_trades if trade["status"] == "executed"]
+    executed_buy_count = sum(
+        trade["side"] == "BUY" and trade["status"] == "executed" for trade in trades
+    )
+    executed_sell_count = sum(
+        trade["side"] == "SELL" and trade["status"] == "executed" for trade in trades
+    )
+    return {
+        "requested_price": target_price,
+        "entry_price": entry_price,
+        "price_difference": abs(entry_price - target_price),
+        "start_timestamp": timeline[0]["timestamp"],
+        "end_timestamp": timeline[-1]["timestamp"],
+        "investment": investment,
+        "upper_limit": upper_limit,
+        "lower_limit": lower_limit,
+        "trade_quantity": trade_quantity,
+        "ending_price": bars[-1]["c"],
+        "ending_cash": cash,
+        "ending_shares": shares,
+        "ending_value": final_point["portfolio_value"],
+        "profit_loss": final_point["portfolio_value"] - investment,
+        "return_percent": ((final_point["portfolio_value"] / investment) - 1) * 100,
+        "data_points": len(timeline),
+        "trigger_count": triggers,
+        "executed_trade_count": executed_buy_count + executed_sell_count,
+        "strategy_trade_count": len(executed_trades),
+        "executed_buy_count": executed_buy_count,
+        "executed_sell_count": executed_sell_count,
+        "skipped_trade_count": triggers - len(executed_trades),
+        "trades": trades,
         "timeline": timeline,
     }
 
@@ -379,6 +512,39 @@ def run_investment_baseline():
         return jsonify(error=error), status
 
     return jsonify(build_historical_baseline(bars, investment, target_price))
+
+
+@app.route("/investment-simulation/run-strategy")
+def run_investment_strategy():
+    try:
+        investment = float(request.args.get("investment", ""))
+        target_price = float(request.args.get("price", ""))
+        upper_limit = float(request.args.get("upper_limit", ""))
+        lower_limit = float(request.args.get("lower_limit", ""))
+        trade_quantity = int(request.args.get("trade_quantity", ""))
+    except ValueError:
+        return jsonify(error="Enter valid values for investment, price limits, and share quantity."), 400
+
+    if not all(math.isfinite(value) and value > 0 for value in (investment, target_price, upper_limit, lower_limit)):
+        return jsonify(error="Investment, starting price, and both limits must be greater than zero."), 400
+    if upper_limit <= lower_limit:
+        return jsonify(error="Upper limit must be greater than lower limit."), 400
+    if trade_quantity < 1:
+        return jsonify(error="Shares per trigger must be at least one."), 400
+
+    bars, error, status = get_ant_minute_history()
+    if error:
+        return jsonify(error=error), status
+
+    result = build_sell_high_buy_low_simulation(
+        bars,
+        investment,
+        target_price,
+        upper_limit,
+        lower_limit,
+        trade_quantity,
+    )
+    return jsonify(result)
 
 
 @app.route("/investment-simulation/history-summary")
