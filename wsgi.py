@@ -300,9 +300,7 @@ def ant_price_alarm_price():
             trade = payload.get("results") or {}
             price = float(trade["p"])
             trade_time = int(trade["t"])
-            timestamp = datetime.fromtimestamp(
-                trade_time / 1_000_000_000, timezone.utc
-            )
+            timestamp = datetime.fromtimestamp(trade_time / 1_000_000_000, timezone.utc)
             return jsonify(
                 price=price,
                 timestamp=timestamp.isoformat(timespec="seconds"),
@@ -311,16 +309,36 @@ def ant_price_alarm_price():
         except HTTPError as error:
             if error.code in {401, 403}:
                 _ant_price_provider["massive_unavailable"] = True
-        except (TimeoutError, URLError, json.JSONDecodeError, OSError, KeyError, TypeError, ValueError):
+        except (
+            TimeoutError,
+            URLError,
+            json.JSONDecodeError,
+            OSError,
+            KeyError,
+            TypeError,
+            ValueError,
+        ):
             pass
 
     try:
         return jsonify(**get_yahoo_ant_trade())
-    except (HTTPError, TimeoutError, URLError, json.JSONDecodeError, OSError, ValueError):
-        app.logger.exception("Could not retrieve ANT price from Massive or Yahoo Finance")
-        return jsonify(
-            error="Could not retrieve an ANT quote from Massive or Yahoo Finance."
-        ), 502
+    except (
+        HTTPError,
+        TimeoutError,
+        URLError,
+        json.JSONDecodeError,
+        OSError,
+        ValueError,
+    ):
+        app.logger.exception(
+            "Could not retrieve ANT price from Massive or Yahoo Finance"
+        )
+        return (
+            jsonify(
+                error="Could not retrieve an ANT quote from Massive or Yahoo Finance."
+            ),
+            502,
+        )
 
 
 @app.route("/ant-price-alarm/email", methods=["POST"])
@@ -343,7 +361,12 @@ def ant_price_alarm_email():
     smtp_host = os.environ.get("SMTP_HOST")
     sender = os.environ.get("SMTP_FROM") or os.environ.get("SMTP_USER")
     if not smtp_host or not sender:
-        return jsonify(error="Email is not configured. Set SMTP_HOST and SMTP_FROM on the server."), 503
+        return (
+            jsonify(
+                error="Email is not configured. Set SMTP_HOST and SMTP_FROM on the server."
+            ),
+            503,
+        )
 
     message = EmailMessage()
     message["Subject"] = f"ANT price alert: ${price:.2f} {direction} ${target:.2f}"
@@ -369,7 +392,12 @@ def ant_price_alarm_email():
             smtp.send_message(message)
     except (OSError, smtplib.SMTPException, ValueError):
         app.logger.exception("Could not send ANT price alarm email")
-        return jsonify(error="The email could not be sent. Check the server SMTP settings."), 502
+        return (
+            jsonify(
+                error="The email could not be sent. Check the server SMTP settings."
+            ),
+            502,
+        )
 
     return jsonify(sent=True)
 
@@ -562,7 +590,12 @@ def build_sell_high_buy_low_simulation(
 
 
 def build_historical_bot_simulation(
-    bars, start_index, investment, requested_starting_price, lower_percent, upper_percent
+    bars,
+    start_index,
+    investment,
+    requested_starting_price,
+    lower_percent,
+    upper_percent,
 ):
     start_bar = bars[start_index]
     starting_price = start_bar["c"]
@@ -585,9 +618,9 @@ def build_historical_bot_simulation(
 
     for bar in bars[start_index + 1 :]:
         price = bar["c"]
-        timestamp = datetime.fromtimestamp(
-            bar["t"] / 1000, timezone.utc
-        ).isoformat(timespec="seconds")
+        timestamp = datetime.fromtimestamp(bar["t"] / 1000, timezone.utc).isoformat(
+            timespec="seconds"
+        )
         if shares > 0 and price >= upper_threshold:
             sold_shares = shares
             cash_flow = sold_shares * price
@@ -880,7 +913,9 @@ def ant_paper_history_search():
         return jsonify(error="No historical ANT minute bars are available."), 404
 
     exact_matches = [
-        bar for bar in bars if math.isclose(bar["c"], target_price, rel_tol=0, abs_tol=1e-8)
+        bar
+        for bar in bars
+        if math.isclose(bar["c"], target_price, rel_tol=0, abs_tol=1e-8)
     ]
     if exact_matches:
         matches = exact_matches
@@ -924,13 +959,21 @@ def run_ant_paper_history_simulation():
         upper_percent = float(request.args.get("upper_percent", ""))
         timestamp_ms = int(request.args.get("timestamp_ms", ""))
     except ValueError:
-        return jsonify(error="Enter valid investment, price, percentages, and timestamp."), 400
+        return (
+            jsonify(error="Enter valid investment, price, percentages, and timestamp."),
+            400,
+        )
 
     if not all(
         math.isfinite(value) and value > 0
         for value in (investment, target_price, lower_percent, upper_percent)
     ):
-        return jsonify(error="Investment, stock price, and percentages must be greater than zero."), 400
+        return (
+            jsonify(
+                error="Investment, stock price, and percentages must be greater than zero."
+            ),
+            400,
+        )
     if lower_percent >= 100:
         return jsonify(error="The lower percentage must be less than 100%."), 400
 
@@ -944,7 +987,12 @@ def run_ant_paper_history_simulation():
         (index for index, bar in enumerate(bars) if bar["t"] == timestamp_ms), None
     )
     if start_index is None:
-        return jsonify(error="The selected timestamp is not in the currently available history."), 404
+        return (
+            jsonify(
+                error="The selected timestamp is not in the currently available history."
+            ),
+            404,
+        )
 
     result = build_historical_bot_simulation(
         bars,
