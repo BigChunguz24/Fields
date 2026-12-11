@@ -4,11 +4,13 @@ from datetime import datetime, timedelta, timezone
 import json
 import math
 import os
+import smtplib
 import statistics
 import time
+from email.message import EmailMessage
 from urllib.error import HTTPError, URLError
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
-from urllib.request import urlopen
+from urllib.request import Request, urlopen
 
 from matplotlib import pyplot as plt
 from flask import Flask, jsonify, render_template, request
@@ -19,6 +21,7 @@ from utils.pdf_metadata import extract_pdf_metadata
 
 app = Flask(__name__)
 _ant_history_cache = {"fetched_at": 0.0, "bars": []}
+_ant_price_provider = {"massive_unavailable": False}
 ANT_HISTORY_CSV = Path(app.root_path) / "data" / "ant_minute_bars.csv"
 ANT_HISTORY_COLUMNS = ["t", "timestamp_utc", "o", "h", "l", "c", "v", "n", "vw"]
 
@@ -105,6 +108,8 @@ def get_ant_minute_history():
         while next_url:
             parts = urlsplit(next_url)
             if parts.scheme != "https" or parts.netloc != "api.massive.com":
+                if stored_bars:
+                    return stored_bars, None, None
                 return None, "Massive returned an unexpected pagination URL.", 502
             query = dict(parse_qsl(parts.query))
             query.setdefault("apiKey", api_key)
@@ -128,10 +133,22 @@ def get_ant_minute_history():
             message = "Massive rejected the API key. Check MASSIVE_API_KEY."
         else:
             message = f"Massive returned HTTP {error.code} while searching ANT history."
+        if stored_bars:
+            _ant_history_cache["bars"] = stored_bars
+            _ant_history_cache["fetched_at"] = time.monotonic()
+            return stored_bars, None, None
         return None, message, 502
     except (TimeoutError, URLError):
+        if stored_bars:
+            _ant_history_cache["bars"] = stored_bars
+            _ant_history_cache["fetched_at"] = time.monotonic()
+            return stored_bars, None, None
         return None, "Could not reach Massive while searching ANT history.", 502
     except (json.JSONDecodeError, OSError):
+        if stored_bars:
+            _ant_history_cache["bars"] = stored_bars
+            _ant_history_cache["fetched_at"] = time.monotonic()
+            return stored_bars, None, None
         return (
             None,
             "Massive returned an unreadable response while searching ANT history.",
@@ -208,6 +225,153 @@ def planet_trajectory():
 @app.route("/investment-simulation", methods=["GET", "POST"])
 def investment_simulation():
     return render_template("investment_simulation.html")
+
+
+@app.route("/ant-price-alarm")
+def ant_price_alarm():
+    return render_template("ant_price_alarm.html")
+
+
+@app.route("/ant-paper-trading-bot")
+def ant_paper_trading_bot():
+    return render_template("ant_paper_trading_bot.html")
+
+
+def get_yahoo_ant_trade():
+    """Use Yahoo's chart feed as a no-key fallback, including extended hours."""
+    now = int(time.time())
+    params = urlencode(
+        {
+            "period1": now - 86400,
+            "period2": now + 60,
+            "interval": "1m",
+            "includePrePost": "true",
+        }
+    )
+    request = Request(
+        f"https://query1.finance.yahoo.com/v8/finance/chart/ANT?{params}",
+        headers={"User-Agent": "Mozilla/5.0 (compatible; ANTPriceAlarm/1.0)"},
+    )
+    with urlopen(request, timeout=10) as response:
+        payload = json.load(response)
+
+    chart = payload.get("chart") or {}
+    results = chart.get("result") or []
+    if not results:
+        raise ValueError("Yahoo Finance returned no ANT quote data.")
+    result = results[0]
+    timestamps = result.get("timestamp") or []
+    quote_series = ((result.get("indicators") or {}).get("quote") or [{}])[0]
+    closes = quote_series.get("close") or []
+    for index in range(min(len(timestamps), len(closes)) - 1, -1, -1):
+        if closes[index] is not None:
+            return {
+                "price": float(closes[index]),
+                "timestamp": datetime.fromtimestamp(
+                    int(timestamps[index]), timezone.utc
+                ).isoformat(timespec="seconds"),
+                "source": "Yahoo Finance",
+            }
+
+    # When no intraday bar is available, expose Yahoo's last regular-market
+    # price and its timestamp rather than failing to display a quote.
+    metadata = result.get("meta") or {}
+    market_price = metadata.get("regularMarketPrice")
+    market_time = metadata.get("regularMarketTime")
+    if market_price is not None and market_time is not None:
+        return {
+            "price": float(market_price),
+            "timestamp": datetime.fromtimestamp(
+                int(market_time), timezone.utc
+            ).isoformat(timespec="seconds"),
+            "source": "Yahoo Finance",
+        }
+    raise ValueError("Yahoo Finance returned no usable ANT price.")
+
+
+@app.route("/ant-price-alarm/price")
+def ant_price_alarm_price():
+    api_key = os.environ.get("MASSIVE_API_KEY")
+    if api_key and not _ant_price_provider["massive_unavailable"]:
+        url = f"https://api.massive.com/v2/last/trade/ANT?{urlencode({'apiKey': api_key})}"
+        try:
+            with urlopen(url, timeout=10) as response:
+                payload = json.load(response)
+            trade = payload.get("results") or {}
+            price = float(trade["p"])
+            trade_time = int(trade["t"])
+            timestamp = datetime.fromtimestamp(
+                trade_time / 1_000_000_000, timezone.utc
+            )
+            return jsonify(
+                price=price,
+                timestamp=timestamp.isoformat(timespec="seconds"),
+                source="Massive",
+            )
+        except HTTPError as error:
+            if error.code in {401, 403}:
+                _ant_price_provider["massive_unavailable"] = True
+        except (TimeoutError, URLError, json.JSONDecodeError, OSError, KeyError, TypeError, ValueError):
+            pass
+
+    try:
+        return jsonify(**get_yahoo_ant_trade())
+    except (HTTPError, TimeoutError, URLError, json.JSONDecodeError, OSError, ValueError):
+        app.logger.exception("Could not retrieve ANT price from Massive or Yahoo Finance")
+        return jsonify(
+            error="Could not retrieve an ANT quote from Massive or Yahoo Finance."
+        ), 502
+
+
+@app.route("/ant-price-alarm/email", methods=["POST"])
+def ant_price_alarm_email():
+    payload = request.get_json(silent=True) or {}
+    recipient = str(payload.get("email", "")).strip()
+    target = payload.get("target")
+    price = payload.get("price")
+    direction = str(payload.get("direction", "above"))
+    if "@" not in recipient or any(character.isspace() for character in recipient):
+        return jsonify(error="Enter a valid email address."), 400
+    if direction not in {"above", "below"}:
+        return jsonify(error="Invalid alarm direction."), 400
+    try:
+        target = float(target)
+        price = float(price)
+    except (TypeError, ValueError):
+        return jsonify(error="The target and current prices must be numbers."), 400
+
+    smtp_host = os.environ.get("SMTP_HOST")
+    sender = os.environ.get("SMTP_FROM") or os.environ.get("SMTP_USER")
+    if not smtp_host or not sender:
+        return jsonify(error="Email is not configured. Set SMTP_HOST and SMTP_FROM on the server."), 503
+
+    message = EmailMessage()
+    message["Subject"] = f"ANT price alert: ${price:.2f} {direction} ${target:.2f}"
+    message["From"] = sender
+    message["To"] = recipient
+    message.set_content(
+        f"Anthropic (NASDAQ: ANT) reached your {direction} target.\n\n"
+        f"Latest trade: ${price:.2f}\nTarget: ${target:.2f}\n"
+        "This is a price alert, not a trade execution."
+    )
+
+    try:
+        smtp_port = int(os.environ.get("SMTP_PORT", "587"))
+        smtp_user = os.environ.get("SMTP_USER")
+        smtp_password = os.environ.get("SMTP_PASSWORD")
+        with smtplib.SMTP(smtp_host, smtp_port, timeout=15) as smtp:
+            smtp.ehlo()
+            if os.environ.get("SMTP_USE_TLS", "true").lower() != "false":
+                smtp.starttls()
+                smtp.ehlo()
+            if smtp_user and smtp_password:
+                smtp.login(smtp_user, smtp_password)
+            smtp.send_message(message)
+    except (OSError, smtplib.SMTPException, ValueError):
+        app.logger.exception("Could not send ANT price alarm email")
+        return jsonify(error="The email could not be sent. Check the server SMTP settings."), 502
+
+    return jsonify(sent=True)
 
 
 def build_historical_baseline(bars, investment, target_price):
@@ -397,6 +561,95 @@ def build_sell_high_buy_low_simulation(
     }
 
 
+def build_historical_bot_simulation(
+    bars, start_index, investment, requested_starting_price, lower_percent, upper_percent
+):
+    start_bar = bars[start_index]
+    starting_price = start_bar["c"]
+    lower_threshold = starting_price * (1 - lower_percent / 100)
+    upper_threshold = starting_price * (1 + upper_percent / 100)
+    cash = 0.0
+    shares = investment / starting_price
+    trades = [
+        {
+            "timestamp": datetime.fromtimestamp(
+                start_bar["t"] / 1000, timezone.utc
+            ).isoformat(timespec="seconds"),
+            "side": "BUY",
+            "shares": shares,
+            "price": starting_price,
+            "cash_flow": -investment,
+            "reason": "Initial investment at selected historical timestamp",
+        }
+    ]
+
+    for bar in bars[start_index + 1 :]:
+        price = bar["c"]
+        timestamp = datetime.fromtimestamp(
+            bar["t"] / 1000, timezone.utc
+        ).isoformat(timespec="seconds")
+        if shares > 0 and price >= upper_threshold:
+            sold_shares = shares
+            cash_flow = sold_shares * price
+            cash += cash_flow
+            shares = 0.0
+            trades.append(
+                {
+                    "timestamp": timestamp,
+                    "side": "SELL",
+                    "shares": sold_shares,
+                    "price": price,
+                    "cash_flow": cash_flow,
+                    "reason": "Upper percentage bound reached",
+                }
+            )
+        elif cash > 0 and price <= lower_threshold:
+            cash_flow = -cash
+            bought_shares = cash / price
+            shares += bought_shares
+            cash = 0.0
+            trades.append(
+                {
+                    "timestamp": timestamp,
+                    "side": "BUY",
+                    "shares": bought_shares,
+                    "price": price,
+                    "cash_flow": cash_flow,
+                    "reason": "Lower percentage bound reached",
+                }
+            )
+
+    ending_price = bars[-1]["c"]
+    ending_value = cash + shares * ending_price
+    profit_loss = ending_value - investment
+    return {
+        "investment": investment,
+        "requested_starting_price": requested_starting_price,
+        "starting_price": starting_price,
+        "start_timestamp": datetime.fromtimestamp(
+            start_bar["t"] / 1000, timezone.utc
+        ).isoformat(timespec="seconds"),
+        "lower_percent": lower_percent,
+        "upper_percent": upper_percent,
+        "lower_threshold": lower_threshold,
+        "upper_threshold": upper_threshold,
+        "ending_price": ending_price,
+        "ending_timestamp": datetime.fromtimestamp(
+            bars[-1]["t"] / 1000, timezone.utc
+        ).isoformat(timespec="seconds"),
+        "ending_cash": cash,
+        "ending_shares": shares,
+        "ending_value": ending_value,
+        "profit_loss": profit_loss,
+        "return_percent": (profit_loss / investment) * 100,
+        "data_points": len(bars) - start_index,
+        "trade_count": len(trades),
+        "buy_count": sum(trade["side"] == "BUY" for trade in trades),
+        "sell_count": sum(trade["side"] == "SELL" for trade in trades),
+        "trades": trades,
+    }
+
+
 @app.route("/investment-simulation/data-source-check")
 def test_investment_data_source():
     api_key = os.environ.get("MASSIVE_API_KEY")
@@ -582,6 +835,126 @@ def investment_history_summary():
         maximum=max(closes),
         minimum=min(closes),
     )
+
+
+@app.route("/ant-paper-trading-bot/history/summary")
+def ant_paper_history_summary():
+    bars, error, status = get_ant_minute_history()
+    if error:
+        return jsonify(error=error), status
+    if not bars:
+        return jsonify(error="No historical ANT minute bars are available."), 404
+
+    maximum_bar = max(bars, key=lambda bar: bar["h"])
+    minimum_bar = min(bars, key=lambda bar: bar["l"])
+
+    def format_bar_time(bar):
+        return datetime.fromtimestamp(bar["t"] / 1000, timezone.utc).isoformat(
+            timespec="seconds"
+        )
+
+    return jsonify(
+        data_points=len(bars),
+        first_timestamp=format_bar_time(bars[0]),
+        latest_timestamp=format_bar_time(bars[-1]),
+        maximum_price=maximum_bar["h"],
+        maximum_timestamp=format_bar_time(maximum_bar),
+        minimum_price=minimum_bar["l"],
+        minimum_timestamp=format_bar_time(minimum_bar),
+    )
+
+
+@app.route("/ant-paper-trading-bot/history/search")
+def ant_paper_history_search():
+    try:
+        target_price = float(request.args.get("price", ""))
+    except ValueError:
+        return jsonify(error="Enter a valid historical stock price."), 400
+    if not math.isfinite(target_price) or target_price <= 0:
+        return jsonify(error="Historical stock price must be greater than zero."), 400
+
+    bars, error, status = get_ant_minute_history()
+    if error:
+        return jsonify(error=error), status
+    if not bars:
+        return jsonify(error="No historical ANT minute bars are available."), 404
+
+    exact_matches = [
+        bar for bar in bars if math.isclose(bar["c"], target_price, rel_tol=0, abs_tol=1e-8)
+    ]
+    if exact_matches:
+        matches = exact_matches
+        match_type = "exact"
+        difference = 0.0
+    else:
+        difference = min(abs(bar["c"] - target_price) for bar in bars)
+        matches = [
+            bar
+            for bar in bars
+            if math.isclose(
+                abs(bar["c"] - target_price), difference, rel_tol=1e-9, abs_tol=1e-9
+            )
+        ]
+        match_type = "closest"
+
+    return jsonify(
+        requested_price=target_price,
+        match_type=match_type,
+        difference=difference,
+        match_count=len(matches),
+        matches=[
+            {
+                "timestamp_ms": bar["t"],
+                "timestamp": datetime.fromtimestamp(
+                    bar["t"] / 1000, timezone.utc
+                ).isoformat(timespec="seconds"),
+                "price": bar["c"],
+            }
+            for bar in matches
+        ],
+    )
+
+
+@app.route("/ant-paper-trading-bot/history/run")
+def run_ant_paper_history_simulation():
+    try:
+        investment = float(request.args.get("investment", ""))
+        target_price = float(request.args.get("price", ""))
+        lower_percent = float(request.args.get("lower_percent", ""))
+        upper_percent = float(request.args.get("upper_percent", ""))
+        timestamp_ms = int(request.args.get("timestamp_ms", ""))
+    except ValueError:
+        return jsonify(error="Enter valid investment, price, percentages, and timestamp."), 400
+
+    if not all(
+        math.isfinite(value) and value > 0
+        for value in (investment, target_price, lower_percent, upper_percent)
+    ):
+        return jsonify(error="Investment, stock price, and percentages must be greater than zero."), 400
+    if lower_percent >= 100:
+        return jsonify(error="The lower percentage must be less than 100%."), 400
+
+    bars, error, status = get_ant_minute_history()
+    if error:
+        return jsonify(error=error), status
+    if not bars:
+        return jsonify(error="No historical ANT minute bars are available."), 404
+
+    start_index = next(
+        (index for index, bar in enumerate(bars) if bar["t"] == timestamp_ms), None
+    )
+    if start_index is None:
+        return jsonify(error="The selected timestamp is not in the currently available history."), 404
+
+    result = build_historical_bot_simulation(
+        bars,
+        start_index,
+        investment,
+        target_price,
+        lower_percent,
+        upper_percent,
+    )
+    return jsonify(result)
 
 
 if __name__ == "__main__":

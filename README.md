@@ -138,3 +138,45 @@ docker run --rm -p 5000:5000 image_name
 Some API keys need to be set as environment variables. We can get them directly 
 from the providers as follows:
 1) https://massive.com/ --- MASSIVE_API_KEY
+
+-----------------------------------------------------------------------------
+## ANT Price Alarm
+Open **Projects → ANT Price Alarm** to set independent Anthropic (NASDAQ: ANT)
+targets for prices at or below and at or above your chosen levels, each with
+its own email address. The page checks for a new ANT quote every second and
+shows a dialog and sends an email when either condition is met. Triggering one
+alarm leaves the other running. Keep the page open for monitoring; the alarm
+settings are saved in that browser and resume when the page is reopened.
+
+The alarm uses Massive's latest-trade endpoint when available and falls back
+to Yahoo Finance's chart feed when Massive is unavailable. Quotes may be
+delayed and depend on the provider's coverage. `MASSIVE_API_KEY` is optional
+for the fallback to work. Email delivery needs SMTP settings in the app
+environment:
+
+- `SMTP_HOST` - mail server hostname
+- `SMTP_PORT` - mail server port (defaults to `587`)
+- `SMTP_FROM` - sender address (defaults to `SMTP_USER`)
+- `SMTP_USER` and `SMTP_PASSWORD` - optional SMTP login credentials
+- `SMTP_USE_TLS` - defaults to `true`; set to `false` only if the mail server
+  does not support STARTTLS
+
+Market data timing depends on the Massive plan and entitlement. The alarm is
+based on the latest trade reported by that data source and is not an order or
+execution service.
+
+-----------------------------------------------------------------------------
+## ANT Paper Trading Bot
+Open **Projects → ANT Paper Trading Bot** to simulate the Investments Tracker's
+buy-low, sell-high approach with a live ANT quote. Enter a virtual investment
+and lower/upper percentages relative to the starting price. On start, the bot
+buys fractional shares with the full investment. It sells the entire holding
+when the upper bound is reached and buys with available cash when the lower
+bound is reached. The running session is saved in the browser and resumes when
+the page is reopened. It uses the same price endpoint as the ANT Price Alarm
+and does not place real orders.
+
+The bot also has a **Train on historical data** mode. It summarizes available
+minute bars, searches exact or nearest closing prices and lists every matching
+timestamp. Select a timestamp and replay the percentage-bound strategy through
+the latest available historical bar.
